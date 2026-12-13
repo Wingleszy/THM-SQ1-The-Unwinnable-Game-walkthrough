@@ -1,2 +1,141 @@
-# THM-SQ1-The-Unwinnable-Game-walkthrough
-Write-up машины SQ1: The Unwinnable Game (TryHackMe). Полная цепочка атак: реверс клиентской криптографии → Command Injection → анализ bash_history → кастомный crypto privesc (keygen.py) → SUID abuse через maintenance-скрипты. Подробный разбор каждого этапа с иллюстрациями.
+# 💻 SQ1 - The Unwinnable Game - TryHackMe Writeup
+## 📋 Информация о машине
+- **Название:** SQ1: The Unwinnable Game
+- **Платформа:** TryHackMe
+- **Уровень сложности:** Easy
+- **Дата прохождения:** 13 декабря 2026
+- **Цель:** Пройти цепочку уязвимостей от веб-криптографии до повышения привилегий через кастомное шифрование и SUID-абьюз.
+
+---
+
+## 🔍 Разведка (Reconnaissance)
+
+### 1. Подключение и поиск сервиса
+Подключаемся к VPN TryHackMe. Стандартные порты (80, 443) закрыты. Запускаем полное сканирование:
+
+```
+sudo nmap -p- -sC -sV <TARGET_IP>
+```
+
+Обнаруживаем нестандартный порт **31337** с HTTP-сервисом. Переходим на `http://<TARGET_IP>:31337`.
+
+![Nmap Scan](img/1.png)
+
+![Nmap Scan](img/2.png)
+
+## 🔎 Перечисление (Enumeration)
+
+### 2. Анализ клиентского кода и криптографии
+
+Открываем DevTools и изучаем JavaScript код страницы. Находим секретный ключ и алгоритм шифрования, который используется для валидации ввода пользователя. Сервер ожидает зашифрованное значение определенного числа. Анализируя логику JS, понимаем, что нужно отправить зашифрованное число **1000**.
+
+Шифруем число 1000 локально, используя найденный секрет и алгоритм из JS.
+
+![Nmap Scan](img/3.png)
+
+![Nmap Scan](img/4.png)
+
+![Nmap Scan](img/5.png)
+
+![Nmap Scan](img/6.png)
+
+
+### 3. Обход валидации и Command Injection
+
+Отправляем POST-запрос с зашифрованным значением 1000. Сервер принимает его и перенаправляет на скрытую страницу администратора/отладки.
+
+![Nmap Scan](img/8.png)
+
+На новой странице обнаруживаем ***первый флаг***:
+
+![Nmap Scan](img/9.png)
+
+Находим также поле ввода, уязвимое к **Command Injection**. Вводим полезную нагрузку для чтения файлов:
+```
+; ls
+```
+Находим и читаем ***второй*** ***флаг*** `user.txt`:
+
+![Nmap Scan](img/10.png)
+
+![Nmap Scan](img/10.png)
+
+![Nmap Scan](img/11.png)
+
+![Nmap Scan](img/12.png)
+
+### 4. Поиск третьего флага через bash_history
+
+Через инъекцию читаем историю команд пользователя:
+
+```
+; cat /home/user/.bash_history
+```
+В истории находим упоминание директории `/opt/cypher-stream` и действий, выполненных там. Переходим в эту папку и находим ***третий флаг***.
+
+Также в папке лежат файлы `keygen.py` и другие скрипты. Изучаем `keygen.py` и находим алгоритм генерации пароля для пользователя **operator**. Пароль зависит от hostname машины.
+
+![Nmap Scan](img/13.png)
+
+![Nmap Scan](img/14.png)
+
+![Nmap Scan](img/15.png)
+
+![Nmap Scan](img/16.png)
+
+![Nmap Scan](img/17.png)
+## ⬆️ Повышение привилегий (Privilege Escalation)
+
+### 5. Получение доступа к operator
+
+Вычисляем hostname машины и генерируем пароль для operator, используя логику из `keygen.py`:
+![Nmap Scan](img/18.png)
+
+![Nmap Scan](img/19.png)
+
+![Nmap Scan](img/20.png)
+
+В домашней директории operator находим ***четвертый флаг***: **THM{same_recipe_every_time}**
+
+![Nmap Scan](img/21.png)
+### 6. Эксплуатация sudo/maintenance для Root
+
+Анализируем права operator. Обнаруживаем возможность выполнения скриптов в папке `/home/operator/maintenance/` с повышенными привилегиями (или через специфичную команду sudo).
+
+Создаем вредоносный скрипт `privesc.sh`, который создает SUID-копию bash:
+
+```
+echo '88986b5ea2e6d9c5' | su - operator -c "printf '#!/bin/bash\ncp /bin/bash /tmp/rootshell\nchmod u+s /tmp/rootshell\n' > /home/operator/privesc.sh && chmod +x /home/operator/privesc.sh"
+```
+
+Перемещаем скрипт в директорию maintenance, где он будет выполнен с правами root:
+
+```
+echo '88986b5ea2e6d9c5' | su - operator -c "mv /home/operator/privesc.sh /home/operator/maintenance/privesc.sh"
+```
+
+Ждем выполнения или триггерим его. Проверяем появление SUID-бинарника:
+
+```
+ls -la /tmp/rootshell
+-rwsr-xr-x 1 root root ... /tmp/rootshell
+```
+
+![Nmap Scan](img/22.png)
+
+Запускаем `/tmp/rootshell -p` и получаем root. Читаем ***пятый флаг*** в `/root/root.txt`:
+
+![Nmap Scan](img/23.png)
+
+![Nmap Scan](img/25.png)
+## 🏁 Заключение
+
+Машина **SQ1: The Unwinnable Game** демонстрирует сложную многоэтапную цепочку атак. Начиная с реверс-инжиниринга клиентской криптографии для обхода веб-валидации, мы получили доступ к уязвимому интерфейсу с Command Injection. Дальнейшее расследование через артефакты системы (bash_history) привело к анализу кастомного скрипта генерации паролей (`keygen.py`), что позволило повысить привилегии до operator. Финальный этап показал опасность небезопасного использования maintenance-скриптов для создания SUID-бинарников.
+
+### 📚 Ключевые навыки:
+
+1. **Client-Side Crypto Reversing:** Анализ JS для понимания алгоритмов шифрования и обхода валидации.
+2. **Command Injection:** Эксплуатация уязвимостей в веб-интерфейсах для чтения системных файлов.
+3. **Artifact Analysis:** Использование bash_history и оставленных файлов для поиска векторов атак.
+4. **Custom Crypto Privesc:** Реверс-инжиниринг самописных алгоритмов генерации паролей.
+5. **SUID Abuse:** Создание и эксплуатация SUID-бинарников через maintenance-скрипты.
