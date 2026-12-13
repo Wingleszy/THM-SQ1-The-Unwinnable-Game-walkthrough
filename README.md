@@ -58,8 +58,6 @@ sudo nmap -p- -sC -sV <TARGET_IP>
 
 ![Nmap Scan](img/10.png)
 
-![Nmap Scan](img/10.png)
-
 ![Nmap Scan](img/11.png)
 
 ![Nmap Scan](img/12.png)
